@@ -1,0 +1,11 @@
+langmem
+langgraph
+langchain-groq
+langchain-google-genai
+langchain-core
+langchain-openai
+python-dotenv
+langchain
+dotenv
+fastapi
+uvicorn
