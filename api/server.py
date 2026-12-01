@@ -6,6 +6,7 @@ from tools.notion_calendar import get_calendar_events,add_calendar_event
 from tools.notion_notes import get_notes,add_notes
 from tools.weather import get_weather
 from pydantic import BaseModel
+from fastapi.staticfiles import StaticFiles
 
 logger=get_logger(__name__)
 
@@ -52,6 +53,9 @@ async def chat(request : ChatRequest):
 @app.get("/health")
 def health():
     return {"status":"ok"}
+
+
+app.mount("/",StaticFiles(directory="static",html=True),name="static")
 
     
     

@@ -5,7 +5,7 @@ def main():
     load_dotenv()
     agent=create_react_agent_custom()
 
-    query= "Tell me the weather of Delhi and the events for today"
+    query= "Tell me the weather of Delhi for the today and the events for 2026-11-27"
 
     res=agent.invoke({"messages":[("user",query)]})
 

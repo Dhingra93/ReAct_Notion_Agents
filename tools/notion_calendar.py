@@ -1,115 +1,77 @@
-import requests
 import os
-from langchain.tools import tool
+from datetime import datetime
+
+import requests
 from dotenv import load_dotenv
+from langchain.tools import tool
 
-load_dotenv()
+load_dotenv(override=True)
+
+BASE_URL = "https://api.notion.com/v1"
 
 
-@tool
-def get_calendar_events(date:str)->dict:
-    """This tool will get the calendar event for the specific date (YYYY-MM-DD)"""
-    api_key=os.getenv('NOTION_API_KEY')
-    cal_id=os.getenv('NOTION_CALENDAR_DB_ID')
-
-    if not api_key or not cal_id:
-        return {"error":"API Keys not set"}
-
+def notion_post(path: str, payload: dict) -> dict:
     headers = {
-                "Authorization": f"Bearer {api_key}",      # space added
-                "Content-Type": "application/json",
-                "Notion-Version": "2022-06-28",            # changed
-            }
-
-    url = f"https://api.notion.com/v1/databases/{cal_id}/query"
-
-    payload={
-        "filter":{
-            "property":"Date",
-            "date":{
-                "equals":date
-            }
-        }
-    }
-
-
-    try :
-        response=requests.post(url,headers=headers,json=payload)
-        response.raise_for_status()
-        data=response.json()
-        print(data)
-        events=[]
-
-        for page in data.get("results",[]):
-            props=page.get("properties",[])
-            event_title_list=props.get("Event",{}).get("title",[])
-            event_name=event_title_list[0].get("text",{}).get("content","")if event_title_list else "Untitled event"
-
-            time_list=props.get("Time",{}).get("rich_text",[])
-            event_time=time_list[0].get("text",{}).get("content","") if time_list else "All Day"
-
-            events.append(
-                {"event":event_name,
-                 "time":event_time}
-            )
-
-            return {"events":events,"date":date}
-            
-
-
-    except Exception as e :
-        return f"Error -  str(e)"
-
-
-
-
-@tool
-def add_calendar_event(date:str,time:str,event:str)->str:
-    """ This tool will be use to add calendar event in the notion. You have to provide date in (YYYY-MM-DD), time in (HH:MM)
-     ,event(description)
-       """
-
-    api_key=os.getenv('NOTION_API_KEY')
-    cal_id=os.getenv('NOTION_CALENDAR_DB_ID')
-      
-    if not api_key or not cal_id:
-          return {"error":"API Keys not set"}
-      
-    headers = {
-                      "Authorization": f"Bearer {api_key}",      # space added
-                      "Content-Type": "application/json",
-                      "Notion-Version": "2022-06-28",            # changed
-                  }
-
-    url = f"https://api.notion.com/v1/pages/"
-
-    start_datetime=f"{date}T{time}:00" if time else date
-
-    payload={
-         "parent":{"database_id":cal_id},
-         "properties":{
-              "Event":{
-                   "title":[{"text":{"content":event}}]
-              },
-              "Date":{
-                   "date":{"start":start_datetime}
-              }
-         }
+        "Authorization": f"Bearer {os.getenv('NOTION_API_KEY')}",
+        "Notion-Version": "2022-06-28",
     }
     try:
-          response=requests.post(url,headers=headers,json=payload)
-          response.raise_for_status()
-          return f"Added Event : {event} at {time} on {date}"
+        r = requests.post(f"{BASE_URL}/{path}", headers=headers, json=payload, timeout=15)
+    except requests.RequestException as e:
+        return {"error": str(e)}
+    if not r.ok:
+        return {"error": r.status_code, "details": r.text}
+    return r.json()
 
 
+@tool
+def get_calendar_events(date: str) -> dict:
+    """Get calendar events for one date. date must be YYYY-MM-DD."""
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        return {"error": f"Invalid date '{date}'. Use YYYY-MM-DD."}
+
+    data = notion_post(
+        f"databases/{os.getenv('NOTION_CALENDAR_DB_ID')}/query",
+        {"filter": {"property": "Date", "date": {"equals": date}}},
+    )
+    if "error" in data:
+        return data
+
+    events = []
+    for page in data.get("results", []):
+        props = page.get("properties", {})
+        title = props.get("Event", {}).get("title", [])
+        start = (props.get("Date", {}).get("date") or {}).get("start", "")
+        events.append({
+            "event": "".join(t.get("plain_text", "") for t in title) or "Untitled event",
+            "time": start[11:16] or "All Day",
+        })
+
+    return {"date": date, "events": events}
 
 
-    except Exception as e:
-            return f"Error ->{str(e)}"     
+@tool
+def add_calendar_event(date: str, event: str, time: str = "") -> dict:
+    """Add a calendar event. date: YYYY-MM-DD. event: description.
+    time: 24-hour HH:MM in India time, or empty for an all-day event."""
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+        if time:
+            time = datetime.strptime(time, "%H:%M").strftime("%H:%M")
+    except ValueError:
+        return {"error": "Use date YYYY-MM-DD and time HH:MM (24-hour)."}
 
-         
+    start = f"{date}T{time}:00+05:30" if time else date
 
-
-
-    
-
+    data = notion_post("pages", {
+        "parent": {"database_id": os.getenv("NOTION_CALENDAR_DB_ID")},
+        "properties": {
+            "Event": {"title": [{"text": {"content": event}}]},
+            "Date": {"date": {"start": start}},
+        },
+    })
+    if "error" in data:
+        return data
+    return {"added": event, "date": date, "time": time or "All Day"}
