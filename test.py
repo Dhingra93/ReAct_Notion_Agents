@@ -9,7 +9,7 @@ def main():
 
     res=agent.invoke({"messages":[("user",query)]})
 
-    print("\n Agent response")
+    print("\n Agent responsed ")
     print(res)
 
 
